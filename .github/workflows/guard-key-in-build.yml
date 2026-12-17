@@ -1,6 +1,9 @@
 name: Guard self-test (key in build)
 on:
   workflow_dispatch:
+
+permissions:
+  contents: write
 jobs:
   release:
     uses: RoidNet-Ai/roidnet-workflows/.github/workflows/flutter-android-release.yml@main
