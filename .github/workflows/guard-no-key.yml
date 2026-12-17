@@ -1,0 +1,12 @@
+name: Guard self-test (no key)
+on:
+  workflow_dispatch:
+jobs:
+  release:
+    uses: RoidNet-Ai/roidnet-workflows/.github/workflows/flutter-android-release.yml@main
+    with:
+      version_name: '0.0.1'
+      version_code: '1'
+      build_type: apk
+      key_in_build: false
+    secrets: inherit
