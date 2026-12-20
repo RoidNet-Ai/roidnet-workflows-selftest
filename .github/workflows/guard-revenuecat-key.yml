@@ -1,0 +1,91 @@
+name: Guard self-test (RevenueCat key)
+
+# Proves the guard the release preflight runs, and only the guard.
+#
+# It used to call the whole release workflow twice, and neither could pass: with
+# no key the preflight refused correctly and the wrapper counted that refusal as
+# a failed test, and with key_in_build true the release went on to build an
+# Android app this repo does not have. A proof that cannot pass proves nothing
+# about the thing it names.
+#
+# The cases, each asserted rather than hoped for:
+#   1. a valid secret             -> exit 0, use_define=true
+#   2. key_in_build true, no key  -> exit 0, use_define=false
+#   3. no key, key_in_build false -> exit 1, and the refusal names itself
+# A fourth rides along because the guard has that branch: a key of the wrong
+# shape is refused instead of passed through.
+#
+# What this does not prove, deliberately: that a full Android release works.
+# That needs a real app with signing prerequisites, which is a different test in
+# a different repo.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/guard-revenuecat-key.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/guard-revenuecat-key.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: The guard's cases
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the guard this workflow tests
+        uses: actions/checkout@v4
+        with:
+          repository: RoidNet-Ai/roidnet-workflows
+          ref: main
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: The three cases
+        run: |
+          set -u
+          S=.github/scripts/check_revenuecat_key.sh
+          if [ ! -f "$S" ]; then
+            echo "::error title=No guard::$S is not in roidnet-workflows, so this test proves nothing"
+            exit 1
+          fi
+          fail=0
+          run() {
+            name="$1"; want="$2"; key="$3"; kib="$4"
+            out=$(mktemp); go=$(mktemp)
+            if [ -n "$key" ]; then
+              RC_ANDROID_KEY="$key" GITHUB_OUTPUT="$go" \
+                GITHUB_REPOSITORY=RoidNet-Ai/roidnet-workflows-selftest \
+                bash "$S" "$kib" >"$out" 2>&1
+            else
+              env -u RC_ANDROID_KEY GITHUB_OUTPUT="$go" \
+                GITHUB_REPOSITORY=RoidNet-Ai/roidnet-workflows-selftest \
+                bash "$S" "$kib" >"$out" 2>&1
+            fi
+            got=$?
+            echo "::group::$name"
+            cat "$out"
+            echo "exit $got (wanted $want) $(cat "$go" 2>/dev/null)"
+            echo "::endgroup::"
+            if [ "$got" != "$want" ]; then
+              echo "::error title=$name::$name: exit $got, wanted $want"
+              fail=1
+            fi
+            if [ "$want" = "1" ] && ! grep -q '::error title=' "$out"; then
+              echo "::error title=$name::$name: a refusal must name itself as ::error"
+              fail=1
+            fi
+            if [ "$want" = "0" ] && ! grep -q 'use_define=' "$go"; then
+              echo "::error title=$name::$name: no use_define output was written"
+              fail=1
+            fi
+            rm -f "$out" "$go"
+          }
+          run "a valid secret" 0 'goog_AbCdEf123' false
+          run "key built into the app" 0 '' true
+          run "no key and not built in" 1 '' false
+          run "a key of the wrong shape" 1 'not-a-key' false
+          exit "$fail"
