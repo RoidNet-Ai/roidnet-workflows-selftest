@@ -46,6 +46,13 @@ jobs:
           persist-credentials: false
       - name: The three cases
         run: |
+          # The runner starts this script with -e. A guard that refuses a release
+          # exits 1 on purpose, and under -e that ends the step at the first
+          # refusal, before the case can assert it: the first run of this file
+          # died exactly there, having proved two cases out of four. This script
+          # reads every exit code itself and ends with `exit "$fail"`, so -e is
+          # switched off rather than worked around.
+          set +e
           set -u
           S=.github/scripts/check_revenuecat_key.sh
           if [ ! -f "$S" ]; then
