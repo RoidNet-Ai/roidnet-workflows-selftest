@@ -17,3 +17,9 @@ an Android app this repo does not have.
 
 A full Android release is not tested here and cannot be: it needs a real app with
 its signing prerequisites.
+
+## guard-capture-skip.yml
+
+Runs `checks/capture_guard.py --selftest` from `RoidNet-Ai/roidnet-workflows`, then two cases from outside the checker own fixtures: a harness that always wrote, with the skip guard put back, must be refused with the file and line named; the same harness with the guard removed must pass, because a blanket refusal is a check people learn to skip.
+
+Half of that file is wiring, and it is the half that decays. The selftest fails if `checks/prepush_gate.sh` stops running the checker, or if `checks/safe_push.sh` stops running the gate: a checker nobody calls passes every test you write about the checker.

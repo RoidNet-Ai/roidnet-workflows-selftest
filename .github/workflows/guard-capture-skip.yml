@@ -1,0 +1,85 @@
+name: Guard self-test (capture skip)
+
+# Proves the capture-skip guard and its wiring, and nothing else.
+#
+# The defect: a capture harness whose `_shoot` returns early when the frame file
+# already exists. The run writes nothing, goes green, and leaves the committed set
+# at whatever age it was - byte-identical output that reads as a set that is
+# current. Nine repos carried it by 22 December 2026.
+#
+# Two things are asserted here, because either one alone proves nothing:
+#   1. the checker fires on a harness that carries the guard, and stays quiet on
+#      the inverses that are correct code;
+#   2. checks/prepush_gate.sh still runs it, and checks/safe_push.sh still runs the
+#      gate. A checker nobody calls passes every test you write about the checker.
+#
+# Case 2 is the one that decays: someone rewrites the gate, the call goes with it,
+# and every other test stays green.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/guard-capture-skip.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/guard-capture-skip.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: The guard's cases
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the guard this workflow tests
+        uses: actions/checkout@v4
+        with:
+          repository: RoidNet-Ai/roidnet-workflows
+          ref: main
+          sparse-checkout: checks
+          persist-credentials: false
+
+      - name: The checker's own cases, and the wiring
+        run: python3 checks/capture_guard.py --selftest
+
+      - name: A real harness with the guard put back
+        # The fixtures in --selftest are written by the same file that reads them,
+        # so this case comes from outside: a harness that always wrote, with the
+        # guard re-inserted, must be refused with the file and line named.
+        run: |
+          set -u
+          mkdir -p /tmp/case/test
+          cat > /tmp/case/test/store_shots_test.dart <<'DART'
+          Future<void> _shoot(WidgetTester tester, GlobalKey key, String name) async {
+            final path = '${captureDir()}/$name.png';
+            if (File(path).existsSync()) return;
+            final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+            final image = await boundary.toImage(pixelRatio: 3.0);
+            File(path).writeAsBytesSync(bytes!);
+          }
+          DART
+          set +e
+          out=$(python3 checks/capture_guard.py /tmp/case/test/store_shots_test.dart)
+          rc=$?
+          set -e
+          echo "$out"
+          if [ "$rc" -ne 1 ]; then
+            echo "::error title=The guard did not fire::the checker exited $rc on a harness that skips an existing frame"
+            exit 1
+          fi
+          case "$out" in
+            *store_shots_test.dart:3:*) echo "named the file and line" ;;
+            *) echo "::error title=The refusal did not name the site::$out"; exit 1 ;;
+          esac
+
+          # The same file with the guard removed must pass, or the check is a
+          # blanket refusal and people learn to skip it.
+          grep -v 'existsSync()) return;' /tmp/case/test/store_shots_test.dart > /tmp/case/test/clean_test.dart
+          if ! python3 checks/capture_guard.py /tmp/case/test/clean_test.dart; then
+            echo "::error title=False positive::the checker refused a harness that always writes"
+            exit 1
+          fi
+          echo "clean harness passes"
